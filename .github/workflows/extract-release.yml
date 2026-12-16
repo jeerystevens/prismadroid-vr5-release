@@ -1,3 +1,4 @@
+
 name: Extract PrismaDroid Release
 
 on:
@@ -9,27 +10,72 @@ permissions:
 jobs:
   extract-release:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract release archive
+      - name: Prepare ZIP archive
         run: |
           set -euo pipefail
-          test -f PRISMADROID_VR5_RELEASE.zip
+
+          mkdir -p .package_tmp
+
+          # Cari ZIP release di seluruh repository
+          ARCHIVE=$(find . -type f \
+            -name "PRISMADROID_VR5_RELEASE.zip" \
+            -not -path "./.git/*" \
+            -not -path "./release/*" \
+            | head -n 1 || true)
+
+          # Jika belum ditemukan, cari paket ZIP utama
+          if [ -z "$ARCHIVE" ]; then
+            PACKAGE=$(find . -type f \
+              -name "PRISMADROID_VR5_GITHUB_PACKAGE*.zip" \
+              -not -path "./.git/*" \
+              | head -n 1 || true)
+
+            if [ -n "$PACKAGE" ]; then
+              unzip -oq "$PACKAGE" -d .package_tmp
+
+              ARCHIVE=$(find .package_tmp -type f \
+                -name "PRISMADROID_VR5_RELEASE.zip" \
+                | head -n 1 || true)
+            fi
+          fi
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "ERROR: Release ZIP tidak ditemukan!"
+            echo "Pastikan paket PrismaDroid sudah di-upload."
+            exit 1
+          fi
+
+          echo "ZIP ditemukan: $ARCHIVE"
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Extract release files
+        run: |
+          set -euo pipefail
+
           mkdir -p release
-          unzip -oq PRISMADROID_VR5_RELEASE.zip -d release
-          echo "Release archive extracted into release/"
+
+          unzip -oq "$ARCHIVE" -d release
+
+          echo "Extraction successful!"
+          find release -maxdepth 3 -type f
 
       - name: Commit extracted files
         run: |
           set -euo pipefail
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add release/
+
           if git diff --cached --quiet; then
-            echo "No extracted-file changes to commit."
+            echo "No changes detected."
           else
-            git commit -m "Extract PrismaDroid VR5 release files"
+            git commit -m "Extract PrismaDroid VR5 Release"
             git push
           fi
